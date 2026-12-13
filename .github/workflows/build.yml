@@ -11,6 +11,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 저장소에 zip 파일을 그대로 올린 경우 압축을 푼다
+      - name: Unzip project if uploaded as zip
+        run: |
+          shopt -s nullglob
+          for z in *.zip; do
+            echo "압축 해제: $z"
+            unzip -o -q "$z" -d unzipped
+          done
+
+      # settings.gradle 이 있는 폴더를 찾는다 (최상위가 아니어도 됨)
+      - name: Find project folder
+        id: proj
+        run: |
+          f=$(find . -name settings.gradle -not -path "*/build/*" -not -path "*/.git/*" | awk '{ print length, $0 }' | sort -n | head -1 | cut -d' ' -f2-)
+          if [ -z "$f" ]; then
+            echo "settings.gradle 을 찾지 못했습니다. 저장소 파일 목록:"
+            find . -maxdepth 3 -not -path "./.git*" | head -50
+            exit 1
+          fi
+          dir=$(dirname "$f")
+          echo "프로젝트 폴더: $dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,12 +44,14 @@ jobs:
           gradle-version: '8.7'
 
       - name: Unit tests (숫자 파싱·선택 로직)
+        working-directory: ${{ steps.proj.outputs.dir }}
         run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Build debug APK
+        working-directory: ${{ steps.proj.outputs.dir }}
         run: gradle :app:assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: PhotoSum-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
